@@ -698,4 +698,100 @@ ingest
                               bentoml serve / containerize
                                       │
                                smoke_test.py  ← gates promotion
+                                      │
+                           [production traffic]
+                                      │
+                            monitor.py (Evidently)  ← scheduled / on-demand
+                                      │
+                         drift detected → retrain pipeline
+```
+
+---
+
+## Evidently AI — Production Monitoring
+
+Evidently AI compares the training distribution (reference) against every new
+production batch (current) and generates HTML dashboards + JSON summaries.
+Any threshold breach exits with code `1` so CI or an orchestrator can trigger
+automatic retraining.
+
+### Files
+
+| File | Role |
+|---|---|
+| [scripts/monitor.py](scripts/monitor.py) | Runs drift + quality + performance reports; logs to MLflow; alerts on threshold breach |
+| [scripts/simulate_drift.py](scripts/simulate_drift.py) | Generates synthetic production batches to test monitoring without real traffic |
+| [configs/monitoring.yaml](configs/monitoring.yaml) | All alert thresholds — drift share, missing values, accuracy floor |
+
+### Run monitoring
+
+```bash
+# 1. Generate a synthetic production batch (sudden drift for demo)
+python scripts/simulate_drift.py --mode sudden --output dataset/production/batch.parquet
+
+# 2. Run drift + quality checks
+python scripts/monitor.py --current dataset/production/batch.parquet
+
+# 3. Run with performance monitoring (when ground-truth labels are available)
+python scripts/monitor.py --current dataset/production/batch.parquet --has-labels
+
+# 4. Run as a DVC stage
+dvc repro monitor
+```
+
+### Drift modes (simulator)
+
+| Mode | What it does |
+|---|---|
+| `none` | Same distribution as training — all checks should pass |
+| `gradual` | +0.5σ mean shift on all features — subtle drift, may or may not alert |
+| `sudden` | +2σ shift on 50% of features — obvious drift, always alerts |
+
+### Configuring thresholds
+
+Edit [configs/monitoring.yaml](configs/monitoring.yaml):
+
+```yaml
+drift:
+  feature_drift_share_threshold: 0.3   # alert if >30% of features drift
+  stattest_threshold: 0.05             # p-value for KS / chi-square test
+
+quality:
+  missing_value_threshold: 0.05        # alert if >5% missing values
+  min_row_count: 50                    # alert if batch has fewer than 50 rows
+
+performance:
+  min_accuracy: 0.70                   # alert if accuracy drops below 70%
+  min_f1_macro: 0.65
+```
+
+### Outputs
+
+```
+experiments/reports/monitoring/
+├── drift_report_<timestamp>.html        ← interactive Evidently dashboard
+├── classification_report_<timestamp>.html
+└── summary.json                         ← DVC-tracked machine-readable metrics
+```
+
+```json
+{
+  "drifted_features":    3,
+  "total_features":      10,
+  "drift_share":         0.3,
+  "missing_value_share": 0.0,
+  "current_row_count":   300,
+  "timestamp":           "20260419T120000"
+}
+```
+
+### Automated retraining loop
+
+```bash
+# Cron job or Airflow DAG — runs every 24 hours
+python scripts/monitor.py --current dataset/production/latest.parquet
+if [ $? -eq 1 ]; then
+    echo "Drift detected — triggering retraining pipeline"
+    dvc repro train evaluate export
+fi
 ```

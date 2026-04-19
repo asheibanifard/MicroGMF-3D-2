@@ -1,0 +1,36 @@
+# Evidently AI monitoring configuration
+# All thresholds here are read by scripts/monitor.py at runtime.
+# Adjust per dataset characteristics — start permissive, tighten over time.
+
+drift:
+  # Fraction of features allowed to drift before triggering a retraining alert.
+  # 0.3 = alert when >30% of features have drifted.
+  feature_drift_share_threshold: 0.3
+
+  # Statistical test used for numeric features.
+  # Options: ks (Kolmogorov-Smirnov), wasserstein, psi, kl_div
+  num_stattest: ks
+
+  # Statistical test used for categorical features.
+  # Options: chi_square, psi, kl_div, jensenshannon
+  cat_stattest: chi_square
+
+  # p-value threshold below which a feature is considered drifted.
+  stattest_threshold: 0.05
+
+quality:
+  # Maximum fraction of missing values allowed per feature column.
+  missing_value_threshold: 0.05
+
+  # Alert if dataset row count drops below this many rows.
+  min_row_count: 50
+
+performance:
+  # Minimum acceptable accuracy on the current production batch.
+  # Only checked when ground-truth labels are available.
+  min_accuracy: 0.70
+  min_f1_macro: 0.65
+
+output:
+  # Directory for HTML reports and JSON summaries.
+  reports_dir: experiments/reports/monitoring

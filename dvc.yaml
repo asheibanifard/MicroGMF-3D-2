@@ -129,3 +129,21 @@ stages:
           - model.num_classes
           - model.hidden_dims
           - model.dropout
+
+  # ── Stage 6: Monitoring (Evidently AI) ──────────────────────────────────────
+  # Compares the training split (reference) against the latest production batch.
+  # Exits 1 and blocks the pipeline if drift or quality thresholds are breached.
+  # Run manually or on a schedule (Airflow / cron) — not part of the training DAG.
+  monitor:
+    cmd: >-
+      python scripts/monitor.py
+      --reference dataset/processed/train.parquet
+      --current   dataset/production/batch.parquet
+    deps:
+      - dataset/processed/train.parquet
+      - dataset/production/batch.parquet
+      - scripts/monitor.py
+      - configs/monitoring.yaml
+    metrics:
+      - experiments/reports/monitoring/summary.json:
+          cache: false
