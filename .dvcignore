@@ -1,0 +1,20 @@
+# Add patterns of files dvc should ignore, which could improve
+# the performance. Learn more at
+# https://dvc.org/doc/user-guide/dvcignore
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Manifests written by the ingestion script (tracked by Git, not DVC)
+manifest.json
+
+# Temporary files
+*.tmp
+*.log

@@ -1,0 +1,14 @@
+# DVC pipeline and remote configuration
+# Referenced by dvc.yaml and setup_env.sh
+
+remote:
+  name: s3remote
+  url: s3://my-mlops-bucket/dvc-store   # overridden by S3_BUCKET_NAME in .env
+  region: eu-west-2                      # overridden by AWS_DEFAULT_REGION in .env
+
+paths:
+  raw_data:    dataset/raw
+  processed:   dataset/processed
+  models:      experiments/models
+  metrics:     experiments/metrics
+  reports:     experiments/reports

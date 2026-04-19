@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+.venv-backups/
+*.egg-info/
+dist/
+build/
+
+# Environment
+.env
+.env.*
+*.local
+
+# DVC — large data and model files are managed by DVC, not Git
+dataset/raw/
+dataset/processed/
+experiments/models/
+experiments/metrics/
+experiments/reports/
+/tmp/
+
+# DVC internal cache (do NOT commit)
+.dvc/cache/
+.dvc/tmp/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/

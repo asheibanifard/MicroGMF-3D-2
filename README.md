@@ -246,6 +246,87 @@ Monitoring           →  Evidently AI + Prometheus/Grafana
 ```
 .
 ├── README.md
+├── dvc.yaml                        # DVC pipeline stages
+├── params.yaml                     # All pipeline hyperparameters (single source of truth)
+├── .dvcignore                      # Files DVC skips when hashing
+├── configs/
+│   └── dvc_config.yaml             # DVC remote / path config
+├── dataset/
+│   ├── raw/                        # Raw data — tracked by DVC, ignored by Git
+│   └── processed/                  # Preprocessed data — tracked by DVC
+├── experiments/
+│   ├── models/                     # Serialised model checkpoints — tracked by DVC
+│   ├── metrics/                    # JSON metric files — committed to Git
+│   └── reports/                    # Plots (CSV) — committed to Git
 └── scripts/
-    └── train.py    # Annotated MLOps pipeline scaffold
+    ├── data_ingestion.py           # Step 1 — ingest raw data
+    ├── train.py                    # Step 4 — model training scaffold
+    ├── eval.py                     # Step 5 — model evaluation
+    └── setup_env.sh                # AWS S3 + GitHub one-time setup
+```
+
+---
+
+## DVC — Data Version Control
+
+DVC tracks large files (datasets, models) outside Git while keeping lightweight
+`.dvc` pointer files inside Git. Every experiment is fully reproducible because
+the exact data version is pinned in version control.
+
+### One-time setup
+
+```bash
+# 1. Install dependencies
+pip install "dvc[s3]"
+
+# 2. Configure AWS S3 remote (interactive)
+bash scripts/setup_env.sh
+
+# 3. Initialise DVC remote in the project
+dvc remote add -d s3remote s3://<your-bucket>/dvc-store
+dvc remote modify s3remote region eu-west-2
+git add .dvc/config && git commit -m "chore: configure DVC S3 remote"
+```
+
+### Daily workflow
+
+```bash
+# Ingest data from a local path
+python scripts/data_ingestion.py --local /path/to/data
+
+# Ingest from an HTTPS URL
+python scripts/data_ingestion.py --url https://example.com/dataset.zip
+
+# Ingest from S3
+python scripts/data_ingestion.py --s3 s3://source-bucket/prefix
+
+# Push data to the DVC remote (S3)
+dvc push
+
+# Pull data on a new machine or after a fresh clone
+dvc pull
+```
+
+### Running the full pipeline
+
+```bash
+# Run all stages defined in dvc.yaml (only re-runs stages whose inputs changed)
+dvc repro
+
+# Check pipeline status
+dvc status
+
+# Compare metrics between the current run and the last commit
+dvc metrics diff
+
+# Show parameter changes
+dvc params diff
+```
+
+### Reproducing an experiment from a past commit
+
+```bash
+git checkout <commit-sha>
+dvc checkout          # restores the dataset / model matching that commit
+dvc repro             # re-runs the pipeline with those exact inputs
 ```

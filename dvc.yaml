@@ -1,0 +1,70 @@
+stages:
+
+  # ── Stage 1: Data Ingestion ─────────────────────────────────────────────────
+  # Pulls raw data from a source and lands it in dataset/raw/.
+  # Change --local to --url or --s3 depending on your data source.
+  ingest:
+    cmd: python scripts/data_ingestion.py --local ${data.source_path}
+    params:
+      - params.yaml:
+          - data.source_path
+    outs:
+      - dataset/raw:
+          cache: true       # DVC caches and hashes the directory
+          persist: true     # do not delete between runs
+
+  # ── Stage 2: Data Preprocessing ─────────────────────────────────────────────
+  # (Implemented in the Great Expectations step — placeholder here)
+  preprocess:
+    cmd: python scripts/preprocess.py
+    deps:
+      - dataset/raw
+      - scripts/preprocess.py
+    outs:
+      - dataset/processed:
+          cache: true
+          persist: true
+    params:
+      - params.yaml:
+          - data.test_size
+          - data.val_size
+          - data.random_seed
+
+  # ── Stage 3: Model Training ──────────────────────────────────────────────────
+  # (Implemented in the PyTorch Lightning step — placeholder here)
+  train:
+    cmd: python scripts/train.py
+    deps:
+      - dataset/processed
+      - scripts/train.py
+      - src/
+    outs:
+      - experiments/models:
+          cache: true
+          persist: true
+    params:
+      - params.yaml:
+          - train.epochs
+          - train.batch_size
+          - train.learning_rate
+          - train.random_seed
+    metrics:
+      - experiments/metrics/train_metrics.json:
+          cache: false
+
+  # ── Stage 4: Evaluation ──────────────────────────────────────────────────────
+  # (Implemented in the MLflow step — placeholder here)
+  evaluate:
+    cmd: python scripts/eval.py
+    deps:
+      - dataset/processed
+      - experiments/models
+      - scripts/eval.py
+    metrics:
+      - experiments/metrics/eval_metrics.json:
+          cache: false
+    plots:
+      - experiments/reports/confusion_matrix.csv:
+          cache: false
+      - experiments/reports/roc_curve.csv:
+          cache: false

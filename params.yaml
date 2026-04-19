@@ -1,0 +1,19 @@
+# Single source of truth for all pipeline parameters.
+# DVC reads this file to detect when a stage needs to re-run.
+
+data:
+  source_path: dataset/raw         # override with --local / --url / --s3 path
+  test_size: 0.15
+  val_size: 0.15
+  random_seed: 42
+
+train:
+  epochs: 20
+  batch_size: 32
+  learning_rate: 1.0e-3
+  random_seed: 42
+
+model:
+  architecture: resnet18           # placeholder — updated per project
+  num_classes: 10
+  pretrained: true
