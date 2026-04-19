@@ -113,3 +113,19 @@ stages:
           cache: false
           x: fpr
           y: tpr
+
+  # ── Stage 5: Model Export (BentoML) ─────────────────────────────────────────
+  # Loads best checkpoint + preprocessor, saves them as a versioned BentoML
+  # model in the local store so the inference service can load by tag.
+  export:
+    cmd: python scripts/export_model.py
+    deps:
+      - experiments/models
+      - experiments/metrics/eval_metrics.json   # only export after eval passes
+      - scripts/export_model.py
+      - src/model.py
+    params:
+      - params.yaml:
+          - model.num_classes
+          - model.hidden_dims
+          - model.dropout

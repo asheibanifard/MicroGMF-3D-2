@@ -603,3 +603,99 @@ Training run  ──►  (auto) logged to MLflow
                          ▼
               BentoML / TorchServe loads from registry
 ```
+
+---
+
+## BentoML — Model Deployment
+
+BentoML packages the trained model and its preprocessor into a self-contained,
+versioned service that can be served locally or containerised for production.
+The preprocessor is bundled with the model weights so training/serving skew
+is structurally impossible.
+
+### Files
+
+| File | Role |
+|---|---|
+| [scripts/export_model.py](scripts/export_model.py) | Loads best `.ckpt` + `preprocessor.pkl`, saves to BentoML model store |
+| [src/service.py](src/service.py) | HTTP service with `/predict`, `/predict_proba`, `/health` endpoints |
+| [bentofile.yaml](bentofile.yaml) | Build config — dependencies, Docker base image, entrypoint |
+| [scripts/smoke_test.py](scripts/smoke_test.py) | Sends synthetic batch to running service, asserts response shape |
+
+### Step-by-step deployment
+
+```bash
+# 1. Export the trained model to the BentoML model store
+python scripts/export_model.py
+
+# 2. Verify the model is registered
+bentoml models list
+
+# 3. Serve locally (hot-reload for development)
+bentoml serve src/service.py --reload
+#   → http://localhost:3000
+
+# 4. Run smoke test against local server
+python scripts/smoke_test.py
+
+# 5. Build a self-contained Bento archive
+bentoml build
+
+# 6. Containerise
+bentoml containerize mlops-classifier:latest
+
+# 7. Run the Docker container
+docker run -p 3000:3000 mlops-classifier:latest
+```
+
+### API reference
+
+#### `POST /predict`
+
+```json
+// Request
+{ "features": [[0.1, -0.3, 1.2, 0.0], [0.5, 0.2, -1.1, 0.8]] }
+
+// Response
+{
+  "predictions":   [2, 0],
+  "probabilities": [[0.05, 0.12, 0.83], [0.91, 0.06, 0.03]],
+  "labels":        ["cat", "dog"]
+}
+```
+
+#### `POST /predict_proba`
+Returns a raw `n_samples × n_classes` probability matrix (numpy array).
+
+#### `POST /health`
+```json
+{ "status": "ok", "model": "mlops_classifier:abc123", "metadata": {...} }
+```
+
+### Canary / blue-green releases
+
+```bash
+# Tag the new model as production in BentoML store
+bentoml models tag mlops_classifier:latest production
+
+# The service picks it up on next restart — no code change needed
+
+# Roll back instantly by pointing to the previous tag
+bentoml models tag mlops_classifier:<old-tag> production
+```
+
+### Full pipeline flow
+
+```
+ingest
+  └─► validate_raw
+        └─► preprocess
+              └─► validate_processed
+                    └─► train  (Lightning + MLflow)
+                          └─► evaluate  (metrics + plots → MLflow)
+                                └─► export  (BentoML model store)
+                                      │
+                              bentoml serve / containerize
+                                      │
+                               smoke_test.py  ← gates promotion
+```
