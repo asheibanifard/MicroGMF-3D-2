@@ -90,19 +90,26 @@ stages:
       - experiments/metrics/train_metrics.json:
           cache: false
 
-  # ── Stage 4: Evaluation ──────────────────────────────────────────────────────
-  # (Implemented in the MLflow step — placeholder here)
+  # ── Stage 4: Evaluation (MLflow) ────────────────────────────────────────────
+  # Loads best checkpoint, evaluates on test split, logs to MLflow, writes
+  # DVC metric files and CSV plots.
   evaluate:
     cmd: python scripts/eval.py
     deps:
       - dataset/processed
       - experiments/models
       - scripts/eval.py
+      - src/model.py
+      - src/datamodule.py
     metrics:
       - experiments/metrics/eval_metrics.json:
           cache: false
     plots:
       - experiments/reports/confusion_matrix.csv:
           cache: false
+          x: predicted
+          y: count
       - experiments/reports/roc_curve.csv:
           cache: false
+          x: fpr
+          y: tpr

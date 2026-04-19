@@ -516,3 +516,90 @@ experiments/
         └── version_0/
             └── metrics.csv                  ← per-epoch loss + acc
 ```
+
+---
+
+## MLflow — Experiment Tracking & Model Registry
+
+MLflow records every training run automatically via `MLFlowLogger` inside the
+Lightning Trainer. The Model Registry provides staged promotion (Staging →
+Production) with full metadata and rollback capability.
+
+### Files
+
+| File | Role |
+|---|---|
+| [scripts/train.py](scripts/train.py) | Logs params, per-epoch metrics, and artifacts to MLflow during training |
+| [scripts/eval.py](scripts/eval.py) | Logs test metrics, confusion matrix, and ROC curve to a separate MLflow run |
+| [scripts/mlflow_registry.py](scripts/mlflow_registry.py) | Finds best run, registers model, transitions stage |
+
+### Configuration
+
+Copy [.env.example](.env.example) to `.env` and set:
+
+```bash
+MLFLOW_TRACKING_URI=file://experiments/mlflow   # local file store (default)
+# MLFLOW_TRACKING_URI=http://localhost:5000      # remote MLflow server
+MLFLOW_EXPERIMENT_NAME=mlops-pipeline
+MLFLOW_MODEL_NAME=mlops-classifier
+```
+
+### Launch the MLflow UI
+
+```bash
+mlflow ui --backend-store-uri experiments/mlflow
+# Open http://localhost:5000
+```
+
+### What gets logged per training run
+
+| Category | Logged items |
+|---|---|
+| **Parameters** | All entries from `params.yaml` (flattened, e.g. `train.learning_rate`) |
+| **Metrics** | `train/loss`, `val/loss`, `val/acc` per epoch; `test.acc`, `test.f1`, `test.auroc` |
+| **Artifacts** | Best `.ckpt`, `preprocessor.pkl`, `eval_metrics.json` |
+
+### Compare runs
+
+```bash
+# In the UI — navigate to the experiment and select runs to compare
+
+# On the CLI
+mlflow runs list --experiment-name mlops-pipeline
+
+# DVC metric diff (last commit vs current)
+dvc metrics diff
+```
+
+### Register the best model
+
+```bash
+# Register as Staging (default)
+python scripts/mlflow_registry.py
+
+# List recent runs first
+python scripts/mlflow_registry.py --list
+
+# Promote a specific run straight to Production
+python scripts/mlflow_registry.py --run-id <run_id> --stage Production
+
+# Archive old Production and promote latest Staging
+python scripts/mlflow_registry.py --stage Production
+```
+
+### Promotion workflow
+
+```
+Training run  ──►  (auto) logged to MLflow
+                         │
+                         ▼
+              mlflow_registry.py --stage Staging
+                         │
+               review metrics / approve
+                         │
+                         ▼
+              mlflow_registry.py --stage Production
+                         │
+                         ▼
+              BentoML / TorchServe loads from registry
+```
