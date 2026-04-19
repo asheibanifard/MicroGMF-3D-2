@@ -1,0 +1,251 @@
+# MLOps Pipeline
+
+A structured guide to the eight stages of a production machine learning system, from raw data to live monitoring. Each step is implemented in [`scripts/train.py`](scripts/train.py).
+
+---
+
+## Table of Contents
+
+1. [Data Ingestion](#step-1-data-ingestion)
+2. [Data Validation](#step-2-data-validation)
+3. [Data Preprocessing & Feature Engineering](#step-3-data-preprocessing--feature-engineering)
+4. [Model Training](#step-4-model-training)
+5. [Model Evaluation](#step-5-model-evaluation)
+6. [Model Registration & Versioning](#step-6-model-registration--versioning)
+7. [Model Deployment](#step-7-model-deployment)
+8. [Monitoring & Feedback](#step-8-monitoring--feedback)
+
+---
+
+## Step 1: Data Ingestion
+
+### What it is
+Data ingestion is the entry point of any ML pipeline. It involves collecting raw data from one or more sources — relational databases, data warehouses, REST APIs, message queues (Kafka), or flat files (CSV, Parquet, JSON) — and moving it into a centralized storage layer where downstream steps can consume it reliably.
+
+### Why it matters
+Without a repeatable, versioned ingestion process, every experiment starts from a different data snapshot. This makes results impossible to reproduce and debugging extremely difficult. Treating datasets as first-class versioned artifacts (just like code) is a core MLOps principle.
+
+### Key concerns
+- **Reproducibility** — every training run must be traceable to an exact dataset snapshot.
+- **Lineage** — you must be able to answer "where did this data come from and when?"
+- **Scalability** — pipelines must handle growing data volumes without manual intervention.
+- **Scheduling** — ingestion should be triggered automatically (time-based or event-based).
+
+### Best Tools
+
+| Tool | Purpose |
+|---|---|
+| **Apache Airflow** | DAG-based pipeline orchestration; widely adopted in enterprise |
+| **Prefect** | Modern Python-native orchestration with dynamic workflows |
+| **Dagster** | Asset-centric orchestration with built-in data lineage |
+| **DVC** | Version datasets and models alongside Git; works with any cloud storage |
+| **Delta Lake / Apache Iceberg** | ACID-compliant, versioned table formats on top of data lakes |
+
+---
+
+## Step 2: Data Validation
+
+### What it is
+Before any model sees data, the pipeline must verify that the data conforms to expected structure, ranges, and statistical properties. Data validation catches problems — schema mismatches, unexpected nulls, outliers, class imbalance shifts — before they silently corrupt a model.
+
+### Why it matters
+Data is often the least-controlled variable in an ML system. Upstream schema changes, sensor failures, or ETL bugs can introduce corrupted data that trains a model on the wrong signal. Catching these issues early (fail fast) is far cheaper than debugging a production model months later.
+
+### Key concerns
+- **Schema validation** — column names, data types, and cardinalities match expectations.
+- **Statistical validation** — feature distributions match the reference (training) distribution.
+- **Drift detection** — flag when incoming data has shifted significantly from past data.
+- **Completeness** — no critical columns are entirely null or missing.
+
+### Best Tools
+
+| Tool | Purpose |
+|---|---|
+| **Great Expectations** | Declarative rule-based data quality checks; generates HTML reports |
+| **Pandera** | Schema and statistical validation integrated directly into Pandas/PyArrow workflows |
+| **Evidently AI** | Computes drift metrics between a reference dataset and current data |
+| **TFDV** | TensorFlow Data Validation; suited for very large-scale TFRecord pipelines |
+
+---
+
+## Step 3: Data Preprocessing & Feature Engineering
+
+### What it is
+Raw data is rarely model-ready. Preprocessing transforms raw inputs into a clean, numeric representation the model can learn from. This includes handling missing values, scaling numeric features, encoding categorical variables, constructing new features, and splitting data into train/validation/test sets.
+
+### Why it matters
+The preprocessing logic applied at training time **must be identical** at inference time. If a scaler is fit on training data, the same fitted scaler must transform production inputs. Storing preprocessing as serialized pipeline artifacts (not ad hoc scripts) enforces this consistency.
+
+### Key concerns
+- **Training/serving skew** — preprocessing code that diverges between training and inference causes silent prediction errors.
+- **Leakage** — never fit transformers on validation or test data.
+- **Feature reuse** — teams often recompute the same features independently; a feature store solves this.
+- **Artifact persistence** — save fitted scalers, encoders, and imputers as versioned artifacts.
+
+### Best Tools
+
+| Tool | Purpose |
+|---|---|
+| **scikit-learn Pipelines** | Compose and serialize preprocessing steps into a single reusable object |
+| **Feast** | Open-source feature store for sharing batch and real-time features across teams |
+| **Tecton** | Managed feature platform with point-in-time correct joins and low-latency serving |
+| **pandas / Polars** | DataFrame manipulation; Polars is significantly faster for large datasets |
+
+---
+
+## Step 4: Model Training
+
+### What it is
+Model training is the process of optimizing model parameters by minimizing a loss function over the training dataset. In a PyTorch context this means defining the model architecture, selecting an optimizer (e.g. Adam, SGD), running a forward/backward pass loop, and logging metrics at each epoch.
+
+### Why it matters
+Training is the most compute-intensive step and the hardest to reproduce without proper experiment tracking. Every hyperparameter, random seed, dataset version, and metric must be logged so that any run can be understood, compared, and reproduced weeks or months later.
+
+### Key concerns
+- **Experiment tracking** — log hyperparameters, metrics, and artifacts for every run.
+- **Reproducibility** — fix random seeds; log library versions and environment.
+- **Scalability** — support distributed training (multi-GPU, multi-node) without rewriting training code.
+- **Hyperparameter optimization** — automate the search over hyperparameter spaces rather than tuning manually.
+
+### Best Tools
+
+| Tool | Purpose |
+|---|---|
+| **PyTorch Lightning** | Removes training boilerplate; built-in multi-GPU, gradient clipping, checkpointing |
+| **MLflow** | Open-source experiment tracking; logs parameters, metrics, and model artifacts |
+| **Weights & Biases (W&B)** | Rich interactive dashboards, sweep-based hyperparameter search, team collaboration |
+| **Optuna** | Bayesian and pruning-based hyperparameter optimization |
+| **Ray Tune** | Distributed hyperparameter tuning that scales to large clusters |
+
+---
+
+## Step 5: Model Evaluation
+
+### What it is
+After training, the model is evaluated on the held-out test set using metrics that reflect real-world business value — not just training loss. This step also involves comparing the candidate model against the currently deployed production model (the "champion") to ensure the new version is actually better before it is promoted.
+
+### Why it matters
+A model that improves training loss but degrades on a key business metric (e.g. recall for fraud detection) is worse, not better. Evaluation enforces a quality gate: only models that clear a defined threshold on agreed metrics are allowed to proceed to registration and deployment.
+
+### Key concerns
+- **Metric alignment** — choose metrics that reflect business goals (F1, AUC-ROC, MAPE) not just accuracy.
+- **Champion/challenger comparison** — always benchmark against the live production model.
+- **Explainability** — understand which features drive predictions, especially in regulated domains.
+- **Fairness & bias** — check for performance disparities across demographic subgroups.
+
+### Best Tools
+
+| Tool | Purpose |
+|---|---|
+| **MLflow** | Side-by-side run comparison; tag champion and challenger models |
+| **Weights & Biases** | Visual metric comparison across dozens of experiments |
+| **Deepchecks** | Automated suite of performance, integrity, and distribution checks |
+| **SHAP** | Shapley-value-based feature importance; model-agnostic and highly interpretable |
+| **LIME** | Local surrogate model explanations for individual predictions |
+
+---
+
+## Step 6: Model Registration & Versioning
+
+### What it is
+Once a model passes evaluation, it is serialized and registered in a **model registry** — a centralized catalog that stores model binaries alongside metadata: performance metrics, the dataset version used, the git commit SHA, hyperparameters, and a human-readable stage label (Staging, Production, Archived).
+
+### Why it matters
+A model registry provides the single source of truth for what is deployed and why. It enables safe rollbacks (revert to a previous version in minutes), audit trails for compliance, and clear promotion workflows that prevent untested models from reaching production.
+
+### Key concerns
+- **Metadata completeness** — every registered version must link back to the experiment run, dataset, and code commit that produced it.
+- **Stage management** — define clear stage transitions: `None → Staging → Production → Archived`.
+- **Access control** — production promotion should require review/approval in regulated environments.
+- **Rollback capability** — re-deploying a previous version must be a one-command operation.
+
+### Best Tools
+
+| Tool | Purpose |
+|---|---|
+| **MLflow Model Registry** | Open-source; cloud-agnostic; integrates natively with MLflow tracking |
+| **Hugging Face Hub** | De-facto registry for transformer, diffusion, and multimodal models |
+| **AWS SageMaker Model Registry** | Fully managed registry with built-in approval workflows on AWS |
+| **Vertex AI Model Registry** | Managed registry on GCP; integrates with Vertex AI Pipelines |
+
+---
+
+## Step 7: Model Deployment
+
+### What it is
+Deployment exposes the registered model as an inference service that applications can call. This can take the form of a **real-time REST endpoint** (for low-latency, single-record predictions), a **batch inference job** (for scoring large datasets offline), or an **edge deployment** (for on-device inference). The model is containerized, deployed to staging, smoke-tested, and then promoted to production via a CI/CD pipeline.
+
+### Why it matters
+A model that cannot be reliably served at scale provides no business value. Deployment engineering determines the latency, throughput, cost, and reliability of the ML system in production. A proper staging → production promotion process with automated smoke tests prevents broken models from reaching end users.
+
+### Key concerns
+- **Latency SLA** — define acceptable p50/p99 latency targets before choosing a serving framework.
+- **Canary / blue-green releases** — route a small percentage of traffic to the new model before full rollout.
+- **Autoscaling** — the serving infrastructure must scale with traffic without manual intervention.
+- **Rollback** — a broken deployment must be reversible in under five minutes.
+- **Input/output schema** — enforce and version the inference API contract.
+
+### Best Tools
+
+| Tool | Purpose |
+|---|---|
+| **BentoML** | Framework-agnostic model serving; packages model + dependencies into a container |
+| **TorchServe** | PyTorch-native model server with multi-model support and REST/gRPC APIs |
+| **Seldon Core** | Kubernetes-native serving with A/B testing and explainability built in |
+| **FastAPI** | Lightweight custom inference API for when full serving frameworks are overkill |
+| **KServe** | Cloud-agnostic Kubernetes inference platform; supports canary and shadow deployments |
+| **AWS SageMaker Endpoints** | Fully managed, auto-scaling endpoint hosting on AWS |
+
+---
+
+## Step 8: Monitoring & Feedback
+
+### What it is
+After deployment, the model must be continuously observed in production. Monitoring covers two dimensions: **infrastructure health** (latency, error rate, throughput) and **ML health** (data drift, concept drift, prediction distribution shift, and downstream business metric degradation). When a problem is detected, an automated alert or retraining trigger fires.
+
+### Why it matters
+Models degrade silently. Unlike a crashed service, a drifting model continues to return responses — they are just increasingly wrong. Without monitoring, model decay goes unnoticed until a business stakeholder reports degraded outcomes. Automated drift detection closes this gap and enables self-healing ML systems through automated retraining pipelines.
+
+### Key concerns
+- **Data drift** — the statistical distribution of incoming features has shifted from the training distribution.
+- **Concept drift** — the relationship between features and the target label has changed (e.g. user behaviour shifted).
+- **Prediction drift** — the distribution of model outputs has changed unexpectedly.
+- **Business metric tracking** — monitor downstream KPIs (conversion rate, churn, fraud recall) not just model metrics.
+- **Alerting & retraining triggers** — automated alerts when drift exceeds a threshold; automated pipeline re-runs when data quality recovers.
+
+### Best Tools
+
+| Tool | Purpose |
+|---|---|
+| **Evidently AI** | Open-source drift reports and dashboards; integrates with Grafana |
+| **WhyLabs** | Managed ML observability platform; zero-code instrumentation |
+| **Prometheus + Grafana** | Infrastructure and custom ML metric collection and visualization |
+| **Arize AI** | Production ML observability with embedding drift and root-cause analysis |
+| **Fiddler AI** | Explainability-first monitoring; suited for regulated industries (finance, healthcare) |
+
+---
+
+## Recommended End-to-End Stack (PyTorch Projects)
+
+```
+Data Versioning      →  DVC
+Ingestion            →  Prefect or Airflow
+Validation           →  Great Expectations + Pandera
+Preprocessing        →  scikit-learn Pipelines + Feast
+Training             →  PyTorch Lightning + MLflow
+Evaluation           →  MLflow + SHAP
+Registration         →  MLflow Model Registry
+Deployment           →  TorchServe or BentoML + KServe
+Monitoring           →  Evidently AI + Prometheus/Grafana
+```
+
+---
+
+## Project Structure
+
+```
+.
+├── README.md
+└── scripts/
+    └── train.py    # Annotated MLOps pipeline scaffold
+```
