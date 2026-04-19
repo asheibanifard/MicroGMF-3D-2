@@ -1,90 +1,171 @@
-import torch
-import torch.nn as nn
-import torch.optim as optim
+"""
+Step 4 — Model Training (PyTorch Lightning)
 
-# =============================================================================
-# MLOPS PIPELINE
-# =============================================================================
+Reads preprocessed splits, trains the Classifier LightningModule, and saves
+the best checkpoint to experiments/models/.
 
-# Step 1: Data Ingestion
-# Load raw data from sources (databases, data lakes, APIs, file systems).
-# Track dataset versions and lineage for reproducibility.
-#
-# Tools:
-#   - Apache Airflow / Prefect / Dagster  — orchestrate ingestion pipelines
-#   - DVC (Data Version Control)          — version datasets alongside code
-#   - Delta Lake / Apache Iceberg         — versioned, ACID-compliant data lake tables
-#   - Great Expectations                  — validate data at ingestion time
+Experiment metrics are logged via the CSVLogger (always) and optionally via
+MLflowLogger — MLflow integration is added in the next pipeline step.
 
-# Step 2: Data Validation
-# Check schema, detect missing values, outliers, and distribution drift.
-# Fail fast if data quality does not meet defined expectations.
-#
-# Tools:
-#   - Great Expectations   — rule-based data quality checks with HTML reports
-#   - Pandera              — schema & statistical validation for Pandas/PyArrow
-#   - Evidently AI         — drift detection between reference and current datasets
-#   - TFDV                 — TensorFlow Data Validation for large-scale pipelines
+Run directly:
+    python scripts/train.py
 
-# Step 3: Data Preprocessing & Feature Engineering
-# Clean, normalize, encode, and split data into train/validation/test sets.
-# Persist the fitted transformers (scalers, encoders) as pipeline artifacts.
-#
-# Tools:
-#   - scikit-learn Pipelines   — compose and serialize preprocessing steps
-#   - Feast                    — feature store for sharing/reusing features across teams
-#   - Tecton                   — managed feature platform with real-time + batch support
-#   - pandas / Polars           — DataFrame manipulation (Polars for large datasets)
+Or via DVC pipeline:
+    dvc repro train
+"""
 
-# Step 4: Model Training
-# Instantiate model, define loss function and optimizer.
-# Run training loop; log metrics (loss, accuracy) to an experiment tracker
-# for comparison across runs.
-#
-# Tools:
-#   - PyTorch Lightning    — removes boilerplate, built-in multi-GPU/TPU support
-#   - MLflow               — open-source experiment tracking, parameter & metric logging
-#   - Weights & Biases     — rich dashboards, hyperparameter sweeps, artifact tracking
-#   - Optuna / Ray Tune    — automated hyperparameter optimization
+from __future__ import annotations
 
-# Step 5: Model Evaluation
-# Evaluate on the held-out test set using agreed business metrics.
-# Compare against the current production baseline before promoting.
-#
-# Tools:
-#   - MLflow Model Registry   — compare runs and tag champion/challenger models
-#   - Weights & Biases        — side-by-side metric comparison across experiments
-#   - Deepchecks              — suite of ML integrity & performance checks
-#   - SHAP / LIME             — explainability to understand model decisions
+import logging
+from pathlib import Path
 
-# Step 6: Model Registration & Versioning
-# Serialize the trained model and register it in a model registry with
-# metadata (metrics, dataset version, git commit SHA, hyperparameters).
-#
-# Tools:
-#   - MLflow Model Registry   — open-source, integrates with any cloud
-#   - Hugging Face Hub         — registry for transformer/diffusion models
-#   - AWS SageMaker Registry  — managed registry on AWS
-#   - Vertex AI Model Registry — managed registry on GCP
+import yaml
+import lightning as L
+from lightning.pytorch.callbacks import (
+    EarlyStopping,
+    LearningRateMonitor,
+    ModelCheckpoint,
+)
+from lightning.pytorch.loggers import CSVLogger
 
-# Step 7: Model Deployment
-# Package the model as a REST endpoint or batch job.
-# Deploy to staging first; run smoke tests before promoting to production.
-#
-# Tools:
-#   - BentoML / Seldon Core    — framework-agnostic model serving
-#   - TorchServe               — PyTorch-native model server
-#   - FastAPI                  — lightweight custom inference API
-#   - Kubernetes + KServe      — scalable, cloud-agnostic inference infrastructure
-#   - AWS SageMaker Endpoints  — fully managed deployment on AWS
+from src.datamodule import MLOpsDataModule
+from src.model import Classifier
 
-# Step 8: Monitoring & Feedback
-# Track prediction latency, throughput, and data/concept drift in production.
-# Trigger retraining pipelines automatically when drift thresholds are breached.
-#
-# Tools:
-#   - Evidently AI     — open-source drift & performance monitoring dashboards
-#   - WhyLabs          — managed data & ML observability platform
-#   - Prometheus + Grafana — infrastructure & latency metrics
-#   - Arize AI         — production ML observability with root-cause analysis
-#   - Fiddler AI       — explainability-first monitoring for regulated industries
+logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
+log = logging.getLogger(__name__)
+
+PARAMS_FILE  = Path("params.yaml")
+CKPT_DIR     = Path("experiments/models")
+METRICS_DIR  = Path("experiments/metrics")
+LOG_DIR      = Path("experiments/logs")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Config
+# ─────────────────────────────────────────────────────────────────────────────
+
+def load_params() -> dict:
+    raw = yaml.safe_load(PARAMS_FILE.read_text())
+    return {**raw.get("train", {}), **raw.get("model", {}), **raw.get("data", {})}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Helpers
+# ─────────────────────────────────────────────────────────────────────────────
+
+def infer_input_dim(processed_dir: Path) -> int:
+    """Read one row of the training split to infer the feature dimension."""
+    import pandas as pd
+    train_path = processed_dir / "train.parquet"
+    df = pd.read_parquet(train_path, columns=None).head(1)
+    return len([c for c in df.columns if c not in ("label", "split")])
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Callbacks
+# ─────────────────────────────────────────────────────────────────────────────
+
+def build_callbacks(ckpt_dir: Path, patience: int) -> list:
+    return [
+        # Save the best checkpoint (lowest val/loss); also keep the last epoch
+        ModelCheckpoint(
+            dirpath=ckpt_dir,
+            filename="best-{epoch:02d}-{val/loss:.4f}",
+            monitor="val/loss",
+            mode="min",
+            save_top_k=1,
+            save_last=True,
+            verbose=True,
+        ),
+        # Stop training if val/loss has not improved for `patience` epochs
+        EarlyStopping(
+            monitor="val/loss",
+            patience=patience,
+            mode="min",
+            verbose=True,
+        ),
+        # Log the learning rate at every epoch so we can see scheduler effects
+        LearningRateMonitor(logging_interval="epoch"),
+    ]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Training
+# ─────────────────────────────────────────────────────────────────────────────
+
+def train(params: dict) -> None:
+    L.seed_everything(params.get("random_seed", 42), workers=True)
+
+    processed_dir = Path("dataset/processed")
+    input_dim     = infer_input_dim(processed_dir)
+    num_classes   = params.get("num_classes", 10)
+    log.info("input_dim=%d  num_classes=%d", input_dim, num_classes)
+
+    # ── DataModule ────────────────────────────────────────────────────────────
+    dm = MLOpsDataModule(
+        processed_dir=str(processed_dir),
+        batch_size=params.get("batch_size", 32),
+        num_workers=params.get("num_workers", 0),
+    )
+
+    # ── Model ─────────────────────────────────────────────────────────────────
+    model = Classifier(
+        input_dim=input_dim,
+        num_classes=num_classes,
+        hidden_dims=params.get("hidden_dims", [256, 128, 64]),
+        dropout=params.get("dropout", 0.3),
+        learning_rate=params.get("learning_rate", 1e-3),
+        weight_decay=params.get("weight_decay", 1e-4),
+        scheduler_patience=params.get("scheduler_patience", 3),
+    )
+
+    # ── Loggers ───────────────────────────────────────────────────────────────
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    csv_logger = CSVLogger(save_dir=str(LOG_DIR), name="train")
+    # MLflow logger is added in the next step (MLflow integration)
+
+    # ── Callbacks ─────────────────────────────────────────────────────────────
+    CKPT_DIR.mkdir(parents=True, exist_ok=True)
+    callbacks = build_callbacks(
+        ckpt_dir=CKPT_DIR,
+        patience=params.get("early_stopping_patience", 5),
+    )
+
+    # ── Trainer ───────────────────────────────────────────────────────────────
+    trainer = L.Trainer(
+        max_epochs=params.get("epochs", 20),
+        accelerator="auto",          # uses GPU if available, else CPU
+        devices="auto",
+        precision=params.get("precision", "32-true"),
+        logger=csv_logger,
+        callbacks=callbacks,
+        log_every_n_steps=10,
+        deterministic=True,          # reproducible runs
+        enable_progress_bar=True,
+    )
+
+    # ── Fit ───────────────────────────────────────────────────────────────────
+    log.info("Starting training...")
+    trainer.fit(model, datamodule=dm)
+
+    # ── Test with best checkpoint ─────────────────────────────────────────────
+    log.info("Running test set evaluation with best checkpoint...")
+    trainer.test(model, datamodule=dm, ckpt_path="best")
+
+    best_ckpt = trainer.checkpoint_callback.best_model_path
+    log.info("Best checkpoint: %s", best_ckpt)
+    log.info("Training complete. Metrics written to %s", METRICS_DIR)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Entry point
+# ─────────────────────────────────────────────────────────────────────────────
+
+def main() -> None:
+    params = load_params()
+    log.info("Training params: %s", params)
+    train(params)
+
+
+if __name__ == "__main__":
+    main()

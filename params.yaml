@@ -1,19 +1,25 @@
 # Single source of truth for all pipeline parameters.
 # DVC reads this file to detect when a stage needs to re-run.
+# PyTorch Lightning reads this at runtime via scripts/train.py.
 
 data:
   source_path: dataset/raw         # override with --local / --url / --s3 path
   test_size: 0.15
   val_size: 0.15
   random_seed: 42
+  num_workers: 0                   # DataLoader workers (0 = main process)
 
 train:
   epochs: 20
   batch_size: 32
   learning_rate: 1.0e-3
+  weight_decay: 1.0e-4
   random_seed: 42
+  precision: "32-true"             # "16-mixed" for AMP on GPU
+  early_stopping_patience: 5
+  scheduler_patience: 3
 
 model:
-  architecture: resnet18           # placeholder — updated per project
   num_classes: 10
-  pretrained: true
+  hidden_dims: [256, 128, 64]      # MLP layer sizes
+  dropout: 0.3

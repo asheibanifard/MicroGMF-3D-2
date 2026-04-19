@@ -428,3 +428,91 @@ ingest
                     └─► train
                           └─► evaluate
 ```
+
+---
+
+## PyTorch Lightning — Model Training
+
+PyTorch Lightning removes training boilerplate (loops, device management, gradient
+clipping, checkpointing) and enforces a clean separation between research code
+(what the model does) and engineering code (how training runs).
+
+### Files
+
+| File | Role |
+|---|---|
+| [src/model.py](src/model.py) | `Classifier` LightningModule — architecture, loss, optimiser, metrics |
+| [src/datamodule.py](src/datamodule.py) | `MLOpsDataModule` — wraps train/val/test splits in DataLoaders |
+| [scripts/train.py](scripts/train.py) | Trainer entry point — reads params, builds callbacks, runs fit + test |
+| [scripts/preprocess.py](scripts/preprocess.py) | Cleans raw data, fits scaler, writes Parquet splits |
+
+### Run training
+
+```bash
+# Preprocess first (if not done via dvc repro)
+python scripts/preprocess.py
+
+# Train
+python scripts/train.py
+
+# Or run the full pipeline end-to-end
+dvc repro
+```
+
+### Key Trainer features configured
+
+| Feature | Setting in params.yaml |
+|---|---|
+| Max epochs | `train.epochs` |
+| Batch size | `train.batch_size` |
+| Learning rate | `train.learning_rate` |
+| Mixed precision (GPU) | `train.precision: "16-mixed"` |
+| Early stopping | `train.early_stopping_patience` |
+| LR scheduler | ReduceLROnPlateau on `val/loss` |
+| Best checkpoint | Saved to `experiments/models/best-*.ckpt` |
+
+### Tune hyperparameters
+
+Edit [params.yaml](params.yaml) — DVC automatically detects the change and
+re-runs only the `train` stage on the next `dvc repro`:
+
+```yaml
+train:
+  epochs: 50
+  batch_size: 64
+  learning_rate: 3.0e-4
+
+model:
+  hidden_dims: [512, 256, 128]
+  dropout: 0.4
+```
+
+### Swap the architecture
+
+Replace `MLPClassifier` in [src/model.py](src/model.py) with any `nn.Module`:
+
+```python
+# Example: swap in a pretrained ResNet for image data
+import torchvision.models as models
+
+class Classifier(L.LightningModule):
+    def __init__(self, num_classes, ...):
+        self.model = models.resnet18(pretrained=True)
+        self.model.fc = nn.Linear(512, num_classes)
+```
+
+### Outputs
+
+```
+experiments/
+├── models/
+│   ├── best-epoch=05-val_loss=0.1234.ckpt   ← best checkpoint
+│   ├── last.ckpt                             ← last epoch
+│   └── preprocessor.pkl                     ← fitted scaler + encoder
+├── metrics/
+│   └── train_metrics.json                   ← test acc / F1 / AUROC
+└── logs/
+    └── train/
+        └── version_0/
+            └── metrics.csv                  ← per-epoch loss + acc
+```

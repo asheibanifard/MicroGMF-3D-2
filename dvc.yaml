@@ -65,7 +65,8 @@ stages:
     deps:
       - dataset/processed
       - scripts/train.py
-      - src/
+      - src/datamodule.py
+      - src/model.py
       - experiments/reports/gx/processed_data_suite_report.json  # blocks if validation failed
     outs:
       - experiments/models:
@@ -76,7 +77,15 @@ stages:
           - train.epochs
           - train.batch_size
           - train.learning_rate
+          - train.weight_decay
           - train.random_seed
+          - train.precision
+          - train.early_stopping_patience
+          - train.scheduler_patience
+          - model.num_classes
+          - model.hidden_dims
+          - model.dropout
+          - data.num_workers
     metrics:
       - experiments/metrics/train_metrics.json:
           cache: false
