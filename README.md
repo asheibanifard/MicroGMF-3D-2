@@ -246,20 +246,26 @@ Monitoring           →  Evidently AI + Prometheus/Grafana
 ```
 .
 ├── README.md
-├── dvc.yaml                        # DVC pipeline stages
+├── dvc.yaml                        # DVC pipeline stages (ingest → validate → preprocess → train → evaluate)
 ├── params.yaml                     # All pipeline hyperparameters (single source of truth)
 ├── .dvcignore                      # Files DVC skips when hashing
+├── gx/                             # Great Expectations project directory
+│   ├── great_expectations.yml      # GX context configuration
+│   └── expectations/               # Saved expectation suites (JSON)
 ├── configs/
-│   └── dvc_config.yaml             # DVC remote / path config
+│   ├── dvc_config.yaml             # DVC remote / path config
+│   └── expectations.py             # Expectation Suite definitions (raw + processed)
 ├── dataset/
 │   ├── raw/                        # Raw data — tracked by DVC, ignored by Git
 │   └── processed/                  # Preprocessed data — tracked by DVC
 ├── experiments/
 │   ├── models/                     # Serialised model checkpoints — tracked by DVC
 │   ├── metrics/                    # JSON metric files — committed to Git
-│   └── reports/                    # Plots (CSV) — committed to Git
+│   └── reports/
+│       └── gx/                     # GX validation JSON reports (one per suite run)
 └── scripts/
     ├── data_ingestion.py           # Step 1 — ingest raw data
+    ├── validate.py                 # Step 2 — Great Expectations validation
     ├── train.py                    # Step 4 — model training scaffold
     ├── eval.py                     # Step 5 — model evaluation
     └── setup_env.sh                # AWS S3 + GitHub one-time setup
@@ -329,4 +335,96 @@ dvc params diff
 git checkout <commit-sha>
 dvc checkout          # restores the dataset / model matching that commit
 dvc repro             # re-runs the pipeline with those exact inputs
+```
+
+---
+
+## Great Expectations — Data Validation
+
+Great Expectations (GX) validates data at two points in the pipeline:
+- **After ingestion** (`validate_raw`) — catches schema errors and missing values before preprocessing
+- **After preprocessing** (`validate_processed`) — checks normalisation, split integrity, and no null leakage
+
+Both stages exit with code `1` on failure, which **blocks the DVC pipeline** from continuing.
+
+### One-time setup
+
+```bash
+pip install great-expectations
+
+# Register expectation suites into the GX context
+python configs/expectations.py
+```
+
+### Run validation manually
+
+```bash
+# Validate raw data
+python scripts/validate.py --file dataset/raw/data.csv --suite raw_data_suite
+
+# Validate processed data
+python scripts/validate.py --file dataset/processed/data.parquet --suite processed_data_suite
+```
+
+Exit code `0` = all expectations passed. Exit code `1` = pipeline blocked.
+
+### Customise expectations
+
+Edit [configs/expectations.py](configs/expectations.py) — each suite is a Python function:
+
+```python
+# Add a new expectation to the raw suite
+suite.add_expectation(
+    gx.expectations.ExpectColumnValuesToBeBetween(
+        column="age", min_value=0, max_value=120
+    )
+)
+
+# Enforce a strict column list
+suite.add_expectation(
+    gx.expectations.ExpectTableColumnsToMatchSet(
+        column_set=["id", "age", "label"],
+        exact_match=True,
+    )
+)
+```
+
+Re-register after editing:
+```bash
+python configs/expectations.py
+```
+
+### Reports
+
+Each run writes a JSON report to `experiments/reports/gx/`:
+
+```
+experiments/reports/gx/
+├── raw_data_suite_report.json
+└── processed_data_suite_report.json
+```
+
+```json
+{
+  "suite": "raw_data_suite",
+  "file": "dataset/raw/data.csv",
+  "success": true,
+  "statistics": {
+    "evaluated_expectations": 5,
+    "successful_expectations": 5,
+    "unsuccessful_expectations": 0
+  },
+  "results": [...]
+}
+```
+
+### Pipeline flow with validation gates
+
+```
+ingest
+  └─► validate_raw          ← fails here if data is corrupt/wrong schema
+        └─► preprocess
+              └─► validate_processed   ← fails here if preprocessing broke something
+                    └─► train
+                          └─► evaluate
 ```

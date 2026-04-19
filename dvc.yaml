@@ -13,13 +13,27 @@ stages:
           cache: true       # DVC caches and hashes the directory
           persist: true     # do not delete between runs
 
-  # ── Stage 2: Data Preprocessing ─────────────────────────────────────────────
-  # (Implemented in the Great Expectations step — placeholder here)
+  # ── Stage 2a: Raw Data Validation (Great Expectations) ──────────────────────
+  # Runs the raw_data_suite against the ingested file.
+  # Pipeline stops with exit code 1 if any expectation fails.
+  validate_raw:
+    cmd: python scripts/validate.py --file dataset/raw/data.csv --suite raw_data_suite
+    deps:
+      - dataset/raw
+      - scripts/validate.py
+      - configs/expectations.py
+      - gx/great_expectations.yml
+    outs:
+      - experiments/reports/gx/raw_data_suite_report.json:
+          cache: false
+
+  # ── Stage 2b: Data Preprocessing ─────────────────────────────────────────────
   preprocess:
     cmd: python scripts/preprocess.py
     deps:
       - dataset/raw
       - scripts/preprocess.py
+      - experiments/reports/gx/raw_data_suite_report.json  # blocks if validation failed
     outs:
       - dataset/processed:
           cache: true
@@ -30,6 +44,20 @@ stages:
           - data.val_size
           - data.random_seed
 
+  # ── Stage 2c: Processed Data Validation ──────────────────────────────────────
+  # Runs the processed_data_suite after preprocessing — checks normalisation
+  # and split integrity before any training begins.
+  validate_processed:
+    cmd: python scripts/validate.py --file dataset/processed/data.parquet --suite processed_data_suite
+    deps:
+      - dataset/processed
+      - scripts/validate.py
+      - configs/expectations.py
+      - gx/great_expectations.yml
+    outs:
+      - experiments/reports/gx/processed_data_suite_report.json:
+          cache: false
+
   # ── Stage 3: Model Training ──────────────────────────────────────────────────
   # (Implemented in the PyTorch Lightning step — placeholder here)
   train:
@@ -38,6 +66,7 @@ stages:
       - dataset/processed
       - scripts/train.py
       - src/
+      - experiments/reports/gx/processed_data_suite_report.json  # blocks if validation failed
     outs:
       - experiments/models:
           cache: true
