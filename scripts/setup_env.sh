@@ -50,8 +50,54 @@ info "Checking prerequisites..."
 command -v aws  &>/dev/null || error "AWS CLI not found. Install it: https://docs.aws.amazon.com/cli/latest/userguide/install-cliv2.html"
 command -v git  &>/dev/null || error "Git not found. Install it: https://git-scm.com/downloads"
 command -v ssh  &>/dev/null || error "SSH not found. Install openssh-client."
+command -v pip  &>/dev/null || error "pip not found. Install Python 3.12+ first."
 
 success "All prerequisites found."
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Step 0: Python dependencies (CUDA vs CPU auto-detection)
+# ─────────────────────────────────────────────────────────────────────────────
+
+echo
+echo "────────────────────────────────────────────────"
+echo "  Python Dependencies"
+echo "────────────────────────────────────────────────"
+
+# Detect whether an NVIDIA GPU + driver is available
+if command -v nvidia-smi &>/dev/null && nvidia-smi --query-gpu=name --format=csv,noheader &>/dev/null; then
+    CUDA_VERSION=$(nvidia-smi | grep -oP "CUDA Version: \K[0-9]+\.[0-9]+" || echo "unknown")
+    info "NVIDIA GPU detected (driver CUDA ${CUDA_VERSION}). Installing CUDA build..."
+
+    # Choose the right wheel index based on driver version
+    if [[ "$CUDA_VERSION" == 11.* ]]; then
+        info "Driver supports CUDA 11.x → installing cu118 wheels"
+        pip install \
+            torch==2.6.0+cu118 torchvision==0.21.0+cu118 torchaudio==2.6.0+cu118 \
+            --index-url https://download.pytorch.org/whl/cu118 --quiet
+    else
+        info "Driver supports CUDA 12.x → installing cu124 wheels (default)"
+        pip install \
+            torch==2.6.0+cu124 torchvision==0.21.0+cu124 torchaudio==2.6.0+cu124 \
+            --index-url https://download.pytorch.org/whl/cu124 --quiet
+    fi
+
+    # Install remaining deps from requirements.txt (skip torch lines already installed)
+    pip install \
+        lightning==2.6.1 pytorch-lightning==2.6.1 torchmetrics==1.9.0 \
+        "dvc[s3]==3.67.1" great-expectations==1.16.1 pandera==0.23.1 \
+        numpy==2.4.4 pandas==2.3.3 scikit-learn==1.8.0 pyarrow==20.0.0 \
+        mlflow==3.11.1 bentoml==1.4.38 evidently==0.7.21 \
+        pydantic==2.13.2 pydantic-settings==2.13.1 PyYAML==6.0.3 python-dotenv==1.1.1 \
+        --quiet
+
+    success "CUDA dependencies installed."
+    info "Verifying GPU visibility..."
+    python3 scripts/check_cuda.py || warn "GPU check failed — training will fall back to CPU."
+else
+    warn "No NVIDIA GPU detected. Installing CPU-only build..."
+    pip install -r requirements-cpu.txt --quiet
+    success "CPU dependencies installed."
+fi
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Step 2: AWS S3 configuration

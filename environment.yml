@@ -1,0 +1,62 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Conda environment — CUDA 12.4 / cuDNN 9 / Python 3.12
+#
+# Create:
+#   conda env create -f environment.yml
+#   conda activate mlops
+#
+# Update after changes:
+#   conda env update -f environment.yml --prune
+#
+# Export current state:
+#   conda env export --no-builds > environment.yml
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: mlops
+
+channels:
+  - pytorch           # official PyTorch CUDA builds
+  - nvidia            # CUDA runtime & cuDNN
+  - conda-forge       # community packages (pandas, scikit-learn, etc.)
+  - defaults
+
+dependencies:
+  # ── Python ─────────────────────────────────────────────────────────────────
+  - python=3.12
+
+  # ── CUDA runtime (installed by nvidia channel) ────────────────────────────
+  - nvidia::cuda-toolkit=12.4
+  - nvidia::cudnn=9
+
+  # ── PyTorch (CUDA 12.4 build from pytorch channel) ───────────────────────
+  - pytorch::pytorch=2.6.0
+  - pytorch::torchvision=0.21.0
+  - pytorch::torchaudio=2.6.0
+  - pytorch::pytorch-cuda=12.4   # tells conda to pull the CUDA variant
+
+  # ── Core data stack ────────────────────────────────────────────────────────
+  - conda-forge::numpy=2.4.4
+  - conda-forge::pandas=2.3.3
+  - conda-forge::scikit-learn=1.8.0
+  - conda-forge::pyarrow=20.0.0
+  - conda-forge::pyyaml=6.0.3
+
+  # ── Build tools ────────────────────────────────────────────────────────────
+  - conda-forge::pip
+  - conda-forge::git
+  - conda-forge::curl
+
+  # ── pip-only packages (no conda builds available) ─────────────────────────
+  - pip:
+    - lightning==2.6.1
+    - pytorch-lightning==2.6.1
+    - torchmetrics==1.9.0
+    - dvc[s3]==3.67.1
+    - great-expectations==1.16.1
+    - pandera==0.23.1
+    - mlflow==3.11.1
+    - bentoml==1.4.38
+    - evidently==0.7.21
+    - pydantic==2.13.2
+    - pydantic-settings==2.13.1
+    - python-dotenv==1.1.1

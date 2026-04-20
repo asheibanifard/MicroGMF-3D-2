@@ -1,0 +1,52 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# MLOps Pipeline — Python dependencies
+# CUDA-compatible build (CUDA 12.4 / cuDNN 9)
+#
+# Install:
+#   pip install -r requirements.txt
+#
+# For CUDA 11.8 instead, replace every +cu124 suffix with +cu118 and use:
+#   --index-url https://download.pytorch.org/whl/cu118
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── PyTorch (CUDA 12.4) ───────────────────────────────────────────────────────
+--index-url https://download.pytorch.org/whl/cu124
+
+torch==2.6.0+cu124
+torchvision==0.21.0+cu124
+torchaudio==2.6.0+cu124
+
+# ── PyTorch Lightning ─────────────────────────────────────────────────────────
+--extra-index-url https://pypi.org/simple
+
+lightning==2.6.1
+pytorch-lightning==2.6.1
+torchmetrics==1.9.0
+
+# ── Data versioning ───────────────────────────────────────────────────────────
+dvc[s3]==3.67.1
+
+# ── Data validation ───────────────────────────────────────────────────────────
+great-expectations==1.16.1
+pandera==0.23.1
+
+# ── Data processing ───────────────────────────────────────────────────────────
+numpy==2.4.4
+pandas==2.3.3
+scikit-learn==1.8.0
+pyarrow==20.0.0
+
+# ── Experiment tracking & registry ───────────────────────────────────────────
+mlflow==3.11.1
+
+# ── Model serving ─────────────────────────────────────────────────────────────
+bentoml==1.4.38
+
+# ── Monitoring ────────────────────────────────────────────────────────────────
+evidently==0.7.21
+
+# ── Config & utilities ────────────────────────────────────────────────────────
+pydantic==2.13.2
+pydantic-settings==2.13.1
+PyYAML==6.0.3
+python-dotenv==1.1.1

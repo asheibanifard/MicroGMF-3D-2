@@ -1,0 +1,36 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# CPU-only fallback — for CI runners, laptops, or cloud VMs without a GPU.
+# Identical versions to requirements.txt but uses the default PyPI index
+# (no CUDA suffix) so pip resolves the CPU wheel automatically.
+#
+# Install:
+#   pip install -r requirements-cpu.txt
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── PyTorch (CPU) ─────────────────────────────────────────────────────────────
+--index-url https://download.pytorch.org/whl/cpu
+
+torch==2.6.0+cpu
+torchvision==0.21.0+cpu
+torchaudio==2.6.0+cpu
+
+# ── Everything else (same as CUDA build) ─────────────────────────────────────
+--extra-index-url https://pypi.org/simple
+
+lightning==2.6.1
+pytorch-lightning==2.6.1
+torchmetrics==1.9.0
+dvc[s3]==3.67.1
+great-expectations==1.16.1
+pandera==0.23.1
+numpy==2.4.4
+pandas==2.3.3
+scikit-learn==1.8.0
+pyarrow==20.0.0
+mlflow==3.11.1
+bentoml==1.4.38
+evidently==0.7.21
+pydantic==2.13.2
+pydantic-settings==2.13.1
+PyYAML==6.0.3
+python-dotenv==1.1.1

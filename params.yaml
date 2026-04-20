@@ -7,7 +7,7 @@ data:
   test_size: 0.15
   val_size: 0.15
   random_seed: 42
-  num_workers: 0                   # DataLoader workers (0 = main process)
+  num_workers: 4                   # set to 0 on Windows; match CPU core count on Linux GPU servers
 
 train:
   epochs: 20
@@ -15,7 +15,7 @@ train:
   learning_rate: 1.0e-3
   weight_decay: 1.0e-4
   random_seed: 42
-  precision: "32-true"             # "16-mixed" for AMP on GPU
+  precision: "16-mixed"            # "16-mixed" = AMP on CUDA GPU | "32-true" = CPU / MPS
   early_stopping_patience: 5
   scheduler_patience: 3
 
